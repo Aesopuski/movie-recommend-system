@@ -6,12 +6,32 @@ const api = axios.create({
 })
 
 api.interceptors.request.use(config => {
+    // 添加响应拦截器处理 401 登录过期
+    api.interceptors.response.use(
+        response => response,
+        error => {
+            if (error.response && error.response.status === 403) {
+                // 如果后端返回 403(无权限) 或类似未授权状态
+                localStorage.removeItem('token')
+                localStorage.removeItem('username')
+                localStorage.removeItem('role')
+                alert('登录已过期，请重新登录！')
+                window.location.href = '/login'
+            }
+            return Promise.reject(error)
+        }
+    )
   const token = localStorage.getItem('token')
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
   return config
 })
+// 在你的 api.js 中加入
+export const statsAPI = {
+    getGenreStats: () => axios.get('/api/stats/genre'),
+    getScoreStats: () => axios.get('/api/stats/score')
+}
 
 export const authAPI = {
   register: (data) => api.post('/auth/register', data),

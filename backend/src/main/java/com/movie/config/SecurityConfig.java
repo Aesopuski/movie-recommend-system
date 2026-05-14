@@ -45,6 +45,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/movies/**").permitAll()
                         .requestMatchers("/api/chat/**").permitAll()
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers("/posters/**").permitAll()
                         // 片库与策略：ADMIN / EDITOR（PROFESSIONAL 仅用于社区身份，不自动开放后台写接口）
                         .requestMatchers(HttpMethod.POST, "/api/movies").hasAnyRole("ADMIN", "EDITOR")
                         .requestMatchers(HttpMethod.PUT, "/api/movies/**").hasAnyRole("ADMIN", "EDITOR")

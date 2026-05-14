@@ -8,7 +8,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/chat")
@@ -24,9 +23,7 @@ public class ChatController {
     public SseEmitter chatStream(
             @RequestParam String message,
             @RequestParam(required = false) String sessionId) {
-        if (sessionId == null || sessionId.isEmpty()) {
-            sessionId = UUID.randomUUID().toString();
-        }
+        // ❌ 删除了以前瞎编 UUID 的逻辑，直接原样传递 (第一次聊天时它是 null 或空串)
         return difyService.chatStream(message, sessionId);
     }
 
@@ -38,17 +35,11 @@ public class ChatController {
         return result;
     }
 
-    /**
-     * Dynamic RAG Architecture Endpoint
-     * Uses real-time vector search from Milvus + LLM recommendation
-     */
     @GetMapping("/rag/stream")
     public SseEmitter ragChatStream(
             @RequestParam String message,
             @RequestParam(required = false) String sessionId) {
-        if (sessionId == null || sessionId.isEmpty()) {
-            sessionId = UUID.randomUUID().toString();
-        }
+        // ❌ 删除了 UUID 逻辑
         return ragService.ragChatStream(message, sessionId);
     }
 
@@ -56,9 +47,7 @@ public class ChatController {
     public SseEmitter ragChat(
             @RequestParam String message,
             @RequestParam(required = false) String sessionId) {
-        if (sessionId == null || sessionId.isEmpty()) {
-            sessionId = UUID.randomUUID().toString();
-        }
+        // ❌ 删除了 UUID 逻辑
         return ragService.ragChat(message, sessionId);
     }
 }

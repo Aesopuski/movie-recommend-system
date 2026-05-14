@@ -30,6 +30,7 @@ embedding:
     model: ${EMBEDDING_OPENAI_MODEL:text-embedding-3-small}
     base-url: ${EMBEDDING_OPENAI_BASE_URL:https://api.chatanywhere.tech/v1/}
 
-milvus:
-  host: ${MILVUS_HOST:192.168.96.101}
-  port: ${MILVUS_PORT:19530}
+vector:
+  milvus:
+    host: 192.168.96.101  # 这里一定要填你虚拟机的真实 IP
+    port: 19530

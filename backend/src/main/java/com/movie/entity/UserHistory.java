@@ -16,4 +16,6 @@ public class UserHistory {
     private LocalDateTime watchTime;
     private Integer rating;
     private String comment;
+    private Long parentId;
+    private String replyToUsername;
 }

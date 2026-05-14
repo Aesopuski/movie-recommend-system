@@ -5,10 +5,8 @@ import com.movie.dto.MovieReviewDto;
 import com.movie.dto.MovieReviewRequest;
 import com.movie.entity.Movie;
 import com.movie.entity.User;
-import com.movie.service.MovieReviewService;
-import com.movie.service.MovieService;
-import com.movie.service.SmartRecommendService;
-import com.movie.service.UserService;
+import com.movie.service.*;
+import com.movie.utils.Result;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -87,6 +85,15 @@ public class MovieController {
     @GetMapping("/{id}/reviews")
     public List<MovieReviewDto> listReviews(@PathVariable Long id) {
         return movieReviewService.listReviewsForMovie(id);
+    }
+
+    @Autowired
+    private UserCFRecommendService userCFRecommendService;
+
+    @GetMapping("/user-cf-recommend")
+    public Result<List<Movie>> getUserCFRecommend(@RequestParam Long userId) {
+        List<Movie> movies = userCFRecommendService.recommendByUserCF(userId, 10);
+        return Result.success(movies);
     }
 
     @PostMapping("/{id}/reviews")
