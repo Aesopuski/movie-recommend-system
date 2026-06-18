@@ -8,8 +8,10 @@ import io.milvus.param.IndexType;
 import io.milvus.param.MetricType;
 import io.milvus.param.R;
 import io.milvus.param.collection.*;
+import io.milvus.param.dml.DeleteParam;
 import io.milvus.param.dml.InsertParam;
 import io.milvus.param.dml.SearchParam;
+import io.milvus.param.dml.UpsertParam;
 import io.milvus.param.index.CreateIndexParam;
 import io.milvus.response.SearchResultsWrapper;
 import jakarta.annotation.PostConstruct;
@@ -38,6 +40,7 @@ public class VectorStoreService {
     private static final String FIELD_VECTOR = "movieVector";
     // OpenAI 的 text-embedding-3-small 维度是 1536
     private static final int VECTOR_DIM = 1536;
+    private volatile boolean collectionReady = false;
 
     @PostConstruct
     public void init() {
@@ -50,6 +53,7 @@ public class VectorStoreService {
 
             // 1. 检查“表”是否存在，如果不存在则自动建表
             initCollection();
+            collectionReady = true;
 
             // 2. 将数据同步到 Milvus 中（你可以按需注释掉，避免每次重启都全量同步）
             syncAllMoviesToVectorStore();
@@ -123,25 +127,35 @@ public class VectorStoreService {
         return embeddingService.isConfigured();
     }
 
-    public void syncAllMoviesToVectorStore() {
+    public int syncAllMoviesToVectorStore() {
+        ensureCollectionReady();
         List<Movie> movies = movieService.getAllMovies();
         int count = 0;
         for (Movie movie : movies) {
             try {
-                upsertMovieToVectorStore(movie);
+                upsertMovieToVectorStore(movie, false);
                 count++;
             } catch (Exception e) {
                 System.err.println("同步电影失败 ID " + movie.getId() + ": " + e.getMessage());
             }
         }
+        flushCollection();
         System.out.println("成功向 Milvus 同步了 " + count + " 部电影的向量数据。");
+        return count;
     }
 
     /**
      * 将电影文本转换为向量，并插入 Milvus
      */
     public void upsertMovieToVectorStore(Movie movie) {
-        if (!embeddingService.isConfigured()) return;
+        upsertMovieToVectorStore(movie, true);
+    }
+
+    private void upsertMovieToVectorStore(Movie movie, boolean flushAfterWrite) {
+        ensureCollectionReady();
+        if (movie == null || movie.getId() == null) {
+            throw new IllegalArgumentException("电影或电影 ID 不能为空");
+        }
 
         // 1. 拼接要向量化的文本
         String content = buildMovieContent(movie);
@@ -158,12 +172,18 @@ public class VectorStoreService {
         fields.add(new InsertParam.Field(FIELD_ID, Collections.singletonList(movie.getId())));
         fields.add(new InsertParam.Field(FIELD_VECTOR, Collections.singletonList(vectorList)));
 
-        // 4. 执行插入
-        InsertParam insertParam = InsertParam.newBuilder()
+        // 4. 执行 upsert，避免同一 movieId 重复插入造成旧向量残留
+        UpsertParam upsertParam = UpsertParam.newBuilder()
                 .withCollectionName(COLLECTION_NAME)
                 .withFields(fields)
                 .build();
-        milvusClient.insert(insertParam);
+        R<?> response = milvusClient.upsert(upsertParam);
+        if (response.getStatus() != R.Status.Success.getCode()) {
+            throw new IllegalStateException("Milvus upsert 失败: " + response.getMessage());
+        }
+        if (flushAfterWrite) {
+            flushCollection();
+        }
     }
 
     private String buildMovieContent(Movie movie) {
@@ -185,9 +205,10 @@ public class VectorStoreService {
      */
     public List<Movie> searchSimilarMovies(String query, int topK) {
         if (!isVectorSearchAvailable()) {
-            return movieService.searchMovies(query, topK);
+            return movieService.findRelatedMoviesFromDatabase(query, topK);
         }
         try {
+            ensureCollectionReady();
             // 1. 把用户的提问转化为向量
             float[] queryEmbedding = embeddingService.generateEmbedding(query);
             List<Float> vectorList = new ArrayList<>();
@@ -210,7 +231,7 @@ public class VectorStoreService {
             R<SearchResults> respSearch = milvusClient.search(searchParam);
             if (respSearch.getStatus() != R.Status.Success.getCode()) {
                 System.err.println("Milvus 搜索失败: " + respSearch.getMessage());
-                return List.of();
+                return movieService.findRelatedMoviesFromDatabase(query, topK);
             }
 
             // 4. 解析结果，提取召回的 Movie IDs
@@ -224,7 +245,9 @@ public class VectorStoreService {
             }
 
             // 5. 去 MySQL 数据库查出完整的电影信息并返回
-            if (movieIds.isEmpty()) return List.of();
+            if (movieIds.isEmpty()) {
+                return movieService.findRelatedMoviesFromDatabase(query, topK);
+            }
 
             // 保持 Milvus 返回的相似度排序
             List<Movie> movies = movieService.getMoviesByIds(movieIds);
@@ -238,11 +261,50 @@ public class VectorStoreService {
         } catch (Exception e) {
             System.err.println("向量检索发生异常: " + e.getMessage());
             e.printStackTrace();
-            return List.of();
+            return movieService.findRelatedMoviesFromDatabase(query, topK);
         }
     }
 
     public void deleteMovieFromVectorStore(Long movieId) {
-        // 在实际应用中可以调用 milvusClient.delete()，这里为了演示稳定可暂且留空或后续补齐
+        if (movieId == null || !embeddingService.isConfigured()) {
+            return;
+        }
+        try {
+            ensureCollectionReady();
+            DeleteParam deleteParam = DeleteParam.newBuilder()
+                    .withCollectionName(COLLECTION_NAME)
+                    .withExpr(FIELD_ID + " in [" + movieId + "]")
+                    .build();
+            R<?> response = milvusClient.delete(deleteParam);
+            if (response.getStatus() != R.Status.Success.getCode()) {
+                System.err.println("Milvus 删除失败 ID " + movieId + ": " + response.getMessage());
+            } else {
+                flushCollection();
+            }
+        } catch (Exception e) {
+            System.err.println("删除 Milvus 向量失败 ID " + movieId + ": " + e.getMessage());
+        }
+    }
+
+    private void ensureCollectionReady() {
+        if (!embeddingService.isConfigured()) {
+            throw new IllegalStateException("未配置 Embedding API Key，无法同步 Milvus 候选池");
+        }
+        if (!collectionReady) {
+            initCollection();
+            collectionReady = true;
+        }
+    }
+
+    private void flushCollection() {
+        try {
+            FlushParam flushParam = FlushParam.newBuilder()
+                    .addCollectionName(COLLECTION_NAME)
+                    .withSyncFlush(Boolean.TRUE)
+                    .build();
+            milvusClient.flush(flushParam);
+        } catch (Exception e) {
+            System.err.println("Milvus flush 失败: " + e.getMessage());
+        }
     }
 }

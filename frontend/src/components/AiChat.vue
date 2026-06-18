@@ -23,6 +23,10 @@
 </template>
 
 <script>
+import { chatAPI } from '../api/api.js'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
+
 export default {
   name: 'AiChat',
   data() {
@@ -30,8 +34,40 @@ export default {
       isOpen: false,
       messages: [],
       inputMessage: '',
-      sessionId: '', // 核心记忆 ID
+      // 💡 魔法1：每次打开都优先从本地缓存读取记忆 ID
+      sessionId: localStorage.getItem('dify_session_id') || '',
       sending: false
+    }
+  },
+  async mounted() {
+    const token = localStorage.getItem('token');
+    if (token) {
+      try {
+        const res = await chatAPI.getHistory();
+
+        // 1. 恢复聊天气泡
+        if (res.data && res.data.messages && res.data.messages.length > 0) {
+          this.messages = res.data.messages.map(m => ({
+            content: m.message,
+            type: m.role === 'user' ? 'user' : 'ai'
+          }));
+          this.scrollToBottom();
+        }
+
+        // 2. 💡 恢复 AI 的大脑记忆钥匙！
+        if (res.data && res.data.sessionId) {
+          this.sessionId = res.data.sessionId;
+          localStorage.setItem('dify_session_id', this.sessionId);
+          console.log("成功恢复历史记忆，当前 SessionId:", this.sessionId);
+        } else {
+          // 如果没有历史记录，就把本地的撕掉，防止错乱
+          this.sessionId = '';
+          localStorage.removeItem('dify_session_id');
+        }
+
+      } catch (e) {
+        console.error("加载云端记忆失败", e);
+      }
     }
   },
   methods: {
@@ -39,12 +75,12 @@ export default {
       this.isOpen = !this.isOpen
     },
 
-    // 💡 修复3配套：简易的 Markdown 渲染器
+    // 💡 修复3配套：引入成熟安全的 Markdown 渲染器
     formatMessage(text) {
       if (!text) return '';
-      return text
-          .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') // 把 **加粗** 变成真正的加粗
-          .replace(/\n/g, '<br/>'); // 把回车变成网页的换行
+      // 使用 marked 解析 markdown，并用 DOMPurify 净化生成的 HTML，防止 XSS 攻击
+      const rawHtml = marked.parse(text);
+      return DOMPurify.sanitize(rawHtml);
     },
 
     async sendMessage() {
@@ -59,7 +95,6 @@ export default {
       const aiMessageIndex = this.messages.push({ type: 'ai', content: '' }) - 1
 
       try {
-        // 💡 修复1：参数名必须叫 sessionId，与 Java 的 @RequestParam 完全对齐！
         let url = `/api/chat/stream?message=${encodeURIComponent(message)}`
         if (this.sessionId) {
           url += `&sessionId=${encodeURIComponent(this.sessionId)}`
@@ -75,7 +110,7 @@ export default {
         const reader = response.body.getReader()
         const decoder = new TextDecoder('utf-8')
 
-        // 💡 修复2：建立数据缓冲区，专门用来拼接被网络切断的半截 JSON
+
         let buffer = ''
 
         while (true) {
@@ -86,7 +121,7 @@ export default {
           buffer += decoder.decode(value, { stream: true })
           const lines = buffer.split('\n')
 
-          // 💡 核心：把最后一行（极大概率是不完整的半截数据）弹出来，留到下一次循环再拼
+          //  核心：把最后一行（极大概率是不完整的半截数据）弹出来，留到下一次循环再拼
           buffer = lines.pop()
 
           for (const line of lines) {
@@ -94,22 +129,20 @@ export default {
               const dataStr = line.substring(5).trim()
               if (!dataStr) continue
 
-              // 💡 终极修复：完美兼容 JSON、纯数字和残缺文本！
+
               let contentToAppend = ''
               try {
                 const dataObj = JSON.parse(dataStr)
                 if (dataObj !== null && typeof dataObj === 'object') {
-                  // 如果是正规 JSON 对象
                   if (dataObj.conversation_id && !this.sessionId) {
                     this.sessionId = dataObj.conversation_id
+                    localStorage.setItem('dify_session_id', this.sessionId)
                   }
                   if (dataObj.answer) contentToAppend = dataObj.answer
                 } else {
-                  // 如果是纯数字（比如 9）或者纯布尔值，直接转成字符串
                   contentToAppend = String(dataObj)
                 }
               } catch (e) {
-                // 如果解析失败（比如收到半个符号），直接当成文本拼上去
                 contentToAppend = dataStr
               }
 
@@ -119,7 +152,29 @@ export default {
               }
             }
           }
+        } // <--- while 循环到这里结束，意味着 AI 打字打完了
+
+        // ===================================================================
+       //新增：等 AI 完全回答完毕后，把这段对话打包存入 MySQL 云端！
+        // ===================================================================
+        // ===================================================================
+        // 💡 新增：等 AI 完全回答完毕后，把这段对话打包存入 MySQL 云端！
+        // ===================================================================
+        const aiFinalText = this.messages[aiMessageIndex].content;
+        if (this.sessionId && aiFinalText) {
+          try {
+            console.log("👉 准备存入数据库的 sessionId:", this.sessionId);
+
+            // 💡 核心修复：必须加上 await，否则网络报错会被吞掉！
+            await chatAPI.saveChat({ message: message, role: 'user', conversationId: this.sessionId });
+            await chatAPI.saveChat({ message: aiFinalText, role: 'assistant', conversationId: this.sessionId });
+
+            console.log("✅ 云端保存成功！去数据库看看吧！");
+          } catch (saveError) {
+            console.error('❌ 保存云端聊天记录失败:', saveError);
+          }
         }
+
       } catch (error) {
         console.error('Chat error:', error)
         this.messages[aiMessageIndex].content = '网络请求失败，请稍后再试。'

@@ -18,4 +18,5 @@ public class UserHistory {
     private String comment;
     private Long parentId;
     private String replyToUsername;
+    private Integer isDislike;
 }

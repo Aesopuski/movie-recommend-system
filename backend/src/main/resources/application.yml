@@ -5,6 +5,12 @@ spring:
     password: ${DB_PASSWORD:zyb20040928}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
+  data:
+    redis:
+      host: 192.168.96.101
+      port: 6379
+      timeout: 3000ms
+
 mybatis-plus:
   type-aliases-package: com.movie.entity
   global-config:
@@ -34,3 +40,4 @@ vector:
   milvus:
     host: 192.168.96.101  # 这里一定要填你虚拟机的真实 IP
     port: 19530
+

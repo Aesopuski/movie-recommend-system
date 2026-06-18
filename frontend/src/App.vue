@@ -20,8 +20,10 @@
         </div>
       </div>
     </header>
+
     <router-view />
-    <AiChat />
+
+    <AiChat v-if="!hideNav && isLoggedIn" :key="username" />
   </div>
 </template>
 
@@ -70,6 +72,8 @@ export default {
       localStorage.removeItem('token')
       localStorage.removeItem('username')
       localStorage.removeItem('role')
+      // 💡 撕掉 AI 的记忆 (你这里原来就加了，非常好！)
+      localStorage.removeItem('dify_session_id')
       this.refreshAuth()
       this.$router.push('/login')
     }

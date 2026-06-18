@@ -51,6 +51,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/movies/**").hasAnyRole("ADMIN", "EDITOR")
                         .requestMatchers(HttpMethod.DELETE, "/api/movies/**").hasAnyRole("ADMIN", "EDITOR")
                         .requestMatchers("/api/strategy/**").hasAnyRole("ADMIN", "EDITOR")
+                        .requestMatchers("/api/auth/**", "/api/movies/**", "/api/stats/**").permitAll()
+                        .requestMatchers("/api/stats/personal/**").authenticated() // 登录就能看个人画像
+                        .requestMatchers("/api/stats/global/**").hasRole("ADMIN")   // 只有管理员能看全库大盘
                         .anyRequest().authenticated()
                 );
         return http.build();

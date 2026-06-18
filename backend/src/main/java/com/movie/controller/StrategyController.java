@@ -31,11 +31,15 @@ public class StrategyController {
 
     @PostMapping
     public boolean addStrategy(@RequestBody RecommendStrategy strategy) {
+        if (strategy.getStatus() == null) {
+            strategy.setStatus(0);
+        }
         return strategyService.save(strategy);
     }
 
     @PutMapping("/{id}")
-    public boolean updateStrategy(@RequestBody RecommendStrategy strategy) {
+    public boolean updateStrategy(@PathVariable Long id, @RequestBody RecommendStrategy strategy) {
+        strategy.setId(id);
         return strategyService.updateById(strategy);
     }
 
@@ -46,16 +50,16 @@ public class StrategyController {
 
     @PutMapping("/{id}/activate")
     public boolean activateStrategy(@PathVariable Long id) {
-        List<RecommendStrategy> strategies = strategyService.list();
-        for (RecommendStrategy s : strategies) {
-            s.setStatus(0);
-            strategyService.updateById(s);
-        }
-        RecommendStrategy strategy = strategyService.getById(id);
-        if (strategy != null) {
-            strategy.setStatus(1);
-            return strategyService.updateById(strategy);
-        }
-        return false;
+        return strategyService.activateStrategy(id);
+    }
+
+    @PutMapping("/{id}/deactivate")
+    public boolean deactivateStrategy(@PathVariable Long id) {
+        return strategyService.deactivateStrategy(id);
+    }
+
+    @PutMapping("/{id}/toggle")
+    public boolean toggleStrategy(@PathVariable Long id) {
+        return strategyService.toggleStrategy(id);
     }
 }

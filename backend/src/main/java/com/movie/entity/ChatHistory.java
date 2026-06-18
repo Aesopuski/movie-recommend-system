@@ -12,8 +12,9 @@ public class ChatHistory {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long userId;
-    private String sessionId;
-    private String userMessage;
-    private String aiResponse;
+    private String message;
+    private String role;
+    private String conversationId;
+
     private LocalDateTime createTime;
 }

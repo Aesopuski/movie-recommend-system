@@ -15,7 +15,7 @@
     </div>
 
     <div class="tabs inner">
-      <button type="button" :class="{ on: activeTab === 'hot' }" @click="switchTab('hot')">热门</button>
+      <button type="button" :class="{ on: activeTab === 'hot' }" @click="switchTab('hot')">全部电影</button>
       <button type="button" :class="{ on: activeTab === 'recommended' }" @click="switchTab('recommended')">高分精选</button>
       <button type="button" :class="{ on: activeTab === 'smart' }" @click="onSmartTab">智能推荐</button>
       <button type="button" :class="{ on: activeTab === 'new' }" @click="switchTab('new')">新片</button>
@@ -112,9 +112,9 @@ export default {
     async fetchMovies() {
       try {
         const [hotRes, recRes, newRes] = await Promise.all([
-          movieAPI.getHotMovies(24),
-          movieAPI.getRecommendedMovies(24),
-          movieAPI.getNewMovies(24)
+          movieAPI.getHotMovies(120),
+          movieAPI.getRecommendedMovies(120),
+          movieAPI.getNewMovies(120)
         ])
         this.hotMovies = Array.isArray(hotRes.data) ? hotRes.data : []
         this.recommendedMovies = Array.isArray(recRes.data) ? recRes.data : []
@@ -153,7 +153,7 @@ export default {
         const res = await movieAPI.searchMovies(q, 48)
         this.searchResults = Array.isArray(res.data) ? res.data : []
         if (this.searchResults.length === 0) {
-          ElMessage.info('未找到匹配影片')
+          ElMessage.info(`未找到与“${q}”匹配的影片`)
         }
       } catch (error) {
         console.error('搜索失败:', error)

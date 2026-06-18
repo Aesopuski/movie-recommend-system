@@ -35,7 +35,11 @@ public class AuthController {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
             String username = jwtUtil.getUsernameFromToken(token);
-            return userService.getUserByUsername(username);
+            User user = userService.getUserByUsername(username);
+            if (user != null) {
+                user.setPassword(null);
+            }
+            return user;
         }
         return null;
     }

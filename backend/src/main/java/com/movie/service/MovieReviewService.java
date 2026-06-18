@@ -26,6 +26,12 @@ public class MovieReviewService {
     @Autowired
     private UserService userService;
 
+    @Autowired
+    private com.movie.mapper.ReviewLikeDislikeMapper reviewLikeDislikeMapper;
+
+    @Autowired
+    private com.movie.mapper.CommentReportMapper commentReportMapper;
+
     public List<MovieReviewDto> listReviewsForMovie(Long movieId) {
         QueryWrapper<UserHistory> w = new QueryWrapper<>();
         w.eq("movie_id", movieId);
@@ -33,18 +39,54 @@ public class MovieReviewService {
         w.orderByAsc("watch_time"); // 评论通常按时间正序（旧的在上面）
         List<UserHistory> rows = userHistoryMapper.selectList(w);
 
+        // 💡 尝试获取当前登录用户，用以填充 userLikeType 状态
+        String loggedUsername = null;
+        try {
+            org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getName() != null && !auth.getName().equals("anonymousUser")) {
+                loggedUsername = auth.getName();
+            }
+        } catch (Exception e) {
+            // ignore
+        }
+        User currentUser = null;
+        if (loggedUsername != null) {
+            currentUser = userService.getUserByUsername(loggedUsername);
+        }
+        final Long currentUserId = currentUser != null ? currentUser.getId() : null;
+
         // 1. 把所有数据库记录转换为 DTO
         List<MovieReviewDto> allDtos = new ArrayList<>();
         for (UserHistory h : rows) {
-            String username = "用户";
+            String authorName = "用户";
             String role = UserRoles.USER;
             User u = userService.getById(h.getUserId());
-            if (u != null && StringUtils.hasText(u.getUsername())) username = u.getUsername();
+            if (u != null && StringUtils.hasText(u.getUsername())) authorName = u.getUsername();
             if (u != null && StringUtils.hasText(u.getRole())) role = u.getRole();
 
-            MovieReviewDto dto = new MovieReviewDto(h.getId(), username, h.getRating(), h.getComment(),
+            // 💡 统计点赞点踩数
+            Long likeCount = reviewLikeDislikeMapper.selectCount(new QueryWrapper<com.movie.entity.ReviewLikeDislike>()
+                    .eq("review_id", h.getId()).eq("type", 1));
+            Long dislikeCount = reviewLikeDislikeMapper.selectCount(new QueryWrapper<com.movie.entity.ReviewLikeDislike>()
+                    .eq("review_id", h.getId()).eq("type", 2));
+
+            Integer userLikeType = 0;
+            if (currentUserId != null) {
+                com.movie.entity.ReviewLikeDislike l = reviewLikeDislikeMapper.selectOne(
+                        new QueryWrapper<com.movie.entity.ReviewLikeDislike>()
+                                .eq("review_id", h.getId()).eq("user_id", currentUserId).last("limit 1"));
+                if (l != null) {
+                    userLikeType = l.getType();
+                }
+            }
+
+            MovieReviewDto dto = new MovieReviewDto(h.getId(), authorName, h.getRating(), h.getComment(),
                     h.getWatchTime(), role, UserRoles.isFilmProfessional(role),
                     h.getParentId(), h.getReplyToUsername(), new ArrayList<>());
+
+            dto.setLikeCount(likeCount.intValue());
+            dto.setDislikeCount(dislikeCount.intValue());
+            dto.setUserLikeType(userLikeType);
             allDtos.add(dto);
         }
 
@@ -94,5 +136,34 @@ public class MovieReviewService {
         h.setReplyToUsername(req.getReplyToUsername());
 
         userHistoryMapper.insert(h);
+    }
+    // 💡 粘贴在这里：删除评论的核心逻辑
+    public void deleteReview(Long reviewId, Long currentUserId, String currentRole) {
+        // 1. 查出这条评论
+        com.movie.entity.UserHistory history = userHistoryMapper.selectById(reviewId);
+        if (history == null) return;
+
+        // 2. 权限校验：如果当前登录的不是 ADMIN，并且这条评论也不是他自己发的，就拦截！
+        if (!"ADMIN".equals(currentRole) && !history.getUserId().equals(currentUserId)) {
+            throw new IllegalStateException("无权删除他人的评论");
+        }
+
+        // 3. 执行删除主评论
+        userHistoryMapper.deleteById(reviewId);
+
+        // 清理点赞、点踩；举报记录保留，用于影评人查看后续处理状态
+        reviewLikeDislikeMapper.delete(new QueryWrapper<com.movie.entity.ReviewLikeDislike>().eq("review_id", reviewId));
+
+        // 4. 顺带清理掉这条评论下的所有“楼中楼”回复（防止产生垃圾数据）
+        com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<com.movie.entity.UserHistory> wrapper = new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<>();
+        wrapper.eq("parent_id", reviewId);
+
+        // 💡 清理子回复的关联数据
+        List<UserHistory> subReplies = userHistoryMapper.selectList(wrapper);
+        for (UserHistory sh : subReplies) {
+            reviewLikeDislikeMapper.delete(new QueryWrapper<com.movie.entity.ReviewLikeDislike>().eq("review_id", sh.getId()));
+        }
+
+        userHistoryMapper.delete(wrapper);
     }
 }

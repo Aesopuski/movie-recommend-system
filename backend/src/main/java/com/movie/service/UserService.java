@@ -9,7 +9,9 @@ import com.movie.utils.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -33,6 +35,12 @@ public class UserService extends ServiceImpl<UserMapper, User> {
         }
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         user.setRole(UserRoles.USER);
+        if (!StringUtils.hasText(user.getNickname())) {
+            user.setNickname(user.getUsername());
+        }
+        if (user.getCriticStatus() == null) {
+            user.setCriticStatus(0);
+        }
         this.save(user);
         result.put("success", true);
         result.put("message", "注册成功");
@@ -49,6 +57,9 @@ public class UserService extends ServiceImpl<UserMapper, User> {
             result.put("message", "用户名或密码错误");
             return result;
         }
+        user.setLastLoginTime(LocalDateTime.now());
+        this.updateById(user);
+
         String token = jwtUtil.generateToken(username, user.getRole());
         result.put("success", true);
         result.put("token", token);
